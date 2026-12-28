@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <title>Movie Explorer</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <aside class="sidebar">
+        <h2>🎬 Movie Explorer</h2>
+
+        <nav>
+            <a href="#" class="active">🏠 Dashboard</a>
+            <a href="#">🔍 Discover</a>
+            <a href="#">❤️ Favorites</a>
+            <a href="#">👁 Watched</a>
+            <a href="#">📌 Watch Later</a>
+            <a href="#">⭐ Recommendations</a>
+        </nav>
+    </aside>
+
+    <main class="main-content">
+
+        <header>
+            <div>
+                <h1>Movie Dashboard</h1>
+                <p>Discover your next favorite movie.</p>
+            </div>
+            <div class="profile">👤 My Profile</div>
+        </header>
+
+        <section class="search-section">
+            <h2>Find Your Movie</h2>
+            <div class="search-box">
+                <input type="text" id="searchInput" placeholder="Search movies or TV series...">
+                <button onclick="searchMovie()">Search</button>
+            </div>
+        </section>
+
+        <section class="stats">
+            <div class="stat-card">
+                <h3>Total Movies</h3>
+                <p id="totalMovies">0</p>
+            </div>
+
+            <div class="stat-card">
+                <h3>Favorites</h3>
+                <p id="favorites">0</p>
+            </div>
+
+            <div class="stat-card">
+                <h3>Watched</h3>
+                <p id="watched">0</p>
+            </div>
+
+            <div class="stat-card">
+                <h3>Watch Later</h3>
+                <p id="watchLater">0</p>
+            </div>
+        </section>
+
+        <section class="movies">
+            <h2>Popular Movies</h2>
+
+            <div class="movie-grid" id="movieGrid">
+                <div class="movie-card">
+                    <div class="poster">🎥</div>
+                    <h3>Movie Explorer</h3>
+                    <p>Discover amazing movies here.</p>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script src="script.js"></script>
+</body>
+
+</html>
