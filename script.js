@@ -5,7 +5,7 @@ let watched = [];
 let watchLater = [];
 let displayedMovies = [];
 
-// Load movies from database
+// Load movies
 async function loadMovies() {
     try {
         const response = await fetch("/api/movies");
@@ -16,7 +16,6 @@ async function loadMovies() {
 
         movies = await response.json();
         displayMovies(movies);
-
         await loadUserLists();
 
     } catch (error) {
@@ -27,11 +26,16 @@ async function loadMovies() {
 }
 
 // Display movies
-function displayMovies(movieList) {
+function displayMovies(movieList, showRemove = false, listType = "") {
     const movieGrid = document.getElementById("movieGrid");
 
     displayedMovies = movieList;
     movieGrid.innerHTML = "";
+
+    if (movieList.length === 0) {
+        movieGrid.innerHTML = "<p>No movies found in this list.</p>";
+        return;
+    }
 
     movieList.forEach(movie => {
         movieGrid.innerHTML += `
@@ -43,17 +47,24 @@ function displayMovies(movieList) {
                     <p>⭐ ${movie.rating}</p>
 
                     <div class="movie-actions">
-                        <button onclick='addFavorite(${JSON.stringify(movie.id)})'>
-                            Favorite
-                        </button>
+                        ${showRemove
+                            ? `<button onclick='removeFromList(${JSON.stringify(movie.id)}, ${JSON.stringify(listType)})'>
+                                Remove
+                               </button>`
+                            : `
+                                <button onclick='addFavorite(${JSON.stringify(movie.id)})'>
+                                    Favorite
+                                </button>
 
-                        <button onclick='addWatched(${JSON.stringify(movie.id)})'>
-                            Watched
-                        </button>
+                                <button onclick='addWatched(${JSON.stringify(movie.id)})'>
+                                    Watched
+                                </button>
 
-                        <button onclick='addWatchLater(${JSON.stringify(movie.id)})'>
-                            Watch Later
-                        </button>
+                                <button onclick='addWatchLater(${JSON.stringify(movie.id)})'>
+                                    Watch Later
+                                </button>
+                            `
+                        }
                     </div>
                 </div>
             </div>
@@ -61,13 +72,13 @@ function displayMovies(movieList) {
     });
 }
 
-// Search movies using OMDb API
+// Search movies
 async function searchMovie() {
-    const searchInput = document.getElementById("searchInput");
-    const searchText = searchInput.value.trim();
+    const searchText =
+        document.getElementById("searchInput").value.trim();
 
     if (!searchText) {
-        displayMovies(movies);
+        showHome();
         return;
     }
 
@@ -79,6 +90,9 @@ async function searchMovie() {
         const movie = await response.json();
 
         if (movie.Response === "True") {
+            document.getElementById("movieSectionTitle").textContent =
+                "Search Results";
+
             displayMovies([{
                 id: movie.imdbID,
                 title: movie.Title,
@@ -100,7 +114,7 @@ async function searchMovie() {
     }
 }
 
-// Save movie to a user list
+// Save movie
 async function addToList(id, listType) {
     const movie = displayedMovies.find(
         m => String(m.id) === String(id)
@@ -123,7 +137,7 @@ async function addToList(id, listType) {
         const result = await response.json();
 
         if (!response.ok) {
-            throw new Error(result.error || "Could not save movie");
+            throw new Error(result.error);
         }
 
         await loadUserLists();
@@ -131,26 +145,22 @@ async function addToList(id, listType) {
 
     } catch (error) {
         console.error("Save error:", error);
-        alert("Could not save movie. Please try again.");
+        alert("Could not save movie.");
     }
-}
-
-// Add to Favorites
+} 
 function addFavorite(id) {
     addToList(id, "favorites");
 }
 
-// Add to Watched
 function addWatched(id) {
     addToList(id, "watched");
 }
 
-// Add to Watch Later
 function addWatchLater(id) {
     addToList(id, "watchLater");
 }
 
-// Load saved user lists
+// Load saved lists
 async function loadUserLists() {
     try {
         const [favoriteResponse, watchedResponse, laterResponse] =
@@ -165,7 +175,7 @@ async function loadUserLists() {
             !watchedResponse.ok ||
             !laterResponse.ok
         ) {
-            throw new Error("Could not load movie lists");
+            throw new Error("Could not load lists");
         }
 
         favorites = await favoriteResponse.json();
@@ -179,7 +189,61 @@ async function loadUserLists() {
     }
 }
 
-// Update dashboard counters
+// Show a saved collection
+function showCollection(listType) {
+    const collections = {
+        favorites: favorites,
+        watched: watched,
+        watchLater: watchLater
+    };
+
+    const titles = {
+        favorites: "❤️ My Favorites",
+        watched: "👁 Watched Movies",
+        watchLater: "📌 Watch Later"
+    };
+
+    document.getElementById("movieSectionTitle").textContent =
+        titles[listType];
+
+    displayMovies(collections[listType], true, listType);
+}
+
+// Return to dashboard
+function showHome() {
+    document.getElementById("movieSectionTitle").textContent =
+        "Popular Movies";
+
+    displayMovies(movies);
+}
+
+// Remove movie from a collection
+async function removeFromList(id, listType) {
+    try {
+        const response = await fetch(
+            `/api/lists/${listType}/${encodeURIComponent(id)}`,
+            { method: "DELETE" }
+        );
+
+        if (!response.ok) {
+            throw new Error("Could not remove movie");
+        }
+
+        const result = await response.json();
+
+console.log("Delete result:", result);
+
+await loadUserLists();
+showCollection(listType);
+
+alert("Deleted records: " + result.deleted_count);
+    } catch (error) {
+        console.error("Remove error:", error);
+        alert("Could not remove movie.");
+    }
+}
+
+// Update dashboard
 function updateDashboard() {
     document.getElementById("totalMovies").textContent = movies.length;
     document.getElementById("favorites").textContent = favorites.length;
@@ -187,7 +251,7 @@ function updateDashboard() {
     document.getElementById("watchLater").textContent = watchLater.length;
 }
 
-// Load movies when page opens
 document.addEventListener("DOMContentLoaded", loadMovies);
+
 
 

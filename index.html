@@ -10,18 +10,18 @@
     <title>Movie Explorer</title>
     <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
 
     <aside class="sidebar">
-        <h2>🎬 Movie Explorer</h2>
+        <h2 id="movieSectionTitle">Popular Movies</h2>
 
         <nav>
-            <a href="#" class="active">🏠 Dashboard</a>
-            <a href="#">🔍 Discover</a>
-            <a href="#">❤️ Favorites</a>
-            <a href="#">👁 Watched</a>
-            <a href="#">📌 Watch Later</a>
-            <a href="#">⭐ Recommendations</a>
+            <a href="#" onclick="showHome(); return false;">🏠 Dashboard</a>
+            <a href="#" onclick="showHome(); return false;">🔍 Discover</a>
+            <a href="#" onclick="showCollection('favorites'); return false;">❤️ Favorites</a>
+            <a href="#" onclick="showCollection('watched'); return false;">👁 Watched</a>
+            <a href="#" onclick="showCollection('watchLater'); return false;">📌 Watch Later</a>
         </nav>
     </aside>
 

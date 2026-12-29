@@ -49,7 +49,14 @@ def get_movies_from_list(list_type):
     cursor = connection.cursor()
 
     cursor.execute("""
-        SELECT * FROM user_movie_lists
+        SELECT
+            movie_id AS id,
+            title,
+            year,
+            genre,
+            rating,
+            poster
+        FROM user_movie_lists
         WHERE list_type = ?
     """, (list_type,))
 
@@ -71,7 +78,30 @@ def get_user_list(list_type):
 def add_movie_to_user_list(list_type):
     if list_type not in ["favorites", "watched", "watchLater"]:
         return jsonify({"error": "Invalid list type"}), 400
+@app.route("/api/lists/<list_type>/<movie_id>", methods=["DELETE"])
+def remove_movie_from_user_list(list_type, movie_id):
+    if list_type not in ["favorites", "watched", "watchLater"]:
+        return jsonify({"error": "Invalid list type"}), 400
 
+    connection = sqlite3.connect("movies.db")
+    cursor = connection.cursor()
+
+    cursor.execute("""
+        DELETE FROM user_movie_lists
+        WHERE movie_id = ? AND list_type = ?
+    """, (str(movie_id), list_type))
+
+    deleted_count = cursor.rowcount
+
+    connection.commit()
+    connection.close()
+
+    return jsonify({
+        "status": "success",
+        "deleted_count": deleted_count,
+        "movie_id": movie_id,
+        "list_type": list_type
+    })
     movie = request.get_json()
 
     if not movie or not movie.get("id") or not movie.get("title"):
