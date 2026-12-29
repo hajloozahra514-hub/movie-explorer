@@ -3,7 +3,6 @@ import sqlite3
 
 def create_database():
     connection = sqlite3.connect("movies.db")
-
     cursor = connection.cursor()
 
     cursor.execute("""
@@ -33,6 +32,19 @@ def create_database():
         (id, title, year, genre, rating, poster)
         VALUES (?, ?, ?, ?, ?, ?)
     """, sample_movies)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS user_movie_lists (
+            movie_id TEXT NOT NULL,
+            list_type TEXT NOT NULL,
+            title TEXT NOT NULL,
+            year TEXT,
+            genre TEXT,
+            rating TEXT,
+            poster TEXT,
+            PRIMARY KEY (movie_id, list_type)
+        )
+    """)
 
     connection.commit()
     connection.close()
