@@ -15,11 +15,40 @@ async function loadMovies() {
         }
 
         movies = await response.json();
+
+        // Get real posters from OMDb for sample movies
+        movies = await Promise.all(
+            movies.map(async (movie) => {
+                if (!movie.poster || movie.poster.includes("placehold.co")) {
+                    try {
+                        const posterResponse = await fetch(
+                            `/api/search?title=${encodeURIComponent(movie.title)}`
+                        );
+
+                        const details = await posterResponse.json();
+
+                        if (
+                            details.Response === "True" &&
+                            details.Poster &&
+                            details.Poster !== "N/A"
+                        ) {
+                            movie.poster = details.Poster;
+                        }
+                    } catch (error) {
+                        console.error("Poster loading error:", error);
+                    }
+                }
+
+                return movie;
+            })
+        );
+
         displayMovies(movies);
         await loadUserLists();
 
     } catch (error) {
         console.error("Error:", error);
+
         document.getElementById("movieGrid").innerHTML =
             "<p>Could not load movies. Please try again.</p>";
     }
