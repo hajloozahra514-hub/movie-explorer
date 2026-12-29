@@ -3,7 +3,9 @@ let movies = [];
 let favorites = [];
 let watched = [];
 let watchLater = [];
+let displayedMovies = [];
 
+// Load movies from database
 async function loadMovies() {
     try {
         const response = await fetch("/api/movies");
@@ -12,9 +14,11 @@ async function loadMovies() {
             throw new Error("Failed to load movies");
         }
 
-       movies = await response.json();
-displayMovies(movies);
-await loadUserLists();
+        movies = await response.json();
+        displayMovies(movies);
+
+        await loadUserLists();
+
     } catch (error) {
         console.error("Error:", error);
         document.getElementById("movieGrid").innerHTML =
@@ -22,9 +26,11 @@ await loadUserLists();
     }
 }
 
+// Display movies
 function displayMovies(movieList) {
     const movieGrid = document.getElementById("movieGrid");
 
+    displayedMovies = movieList;
     movieGrid.innerHTML = "";
 
     movieList.forEach(movie => {
@@ -37,15 +43,15 @@ function displayMovies(movieList) {
                     <p>⭐ ${movie.rating}</p>
 
                     <div class="movie-actions">
-                        <button onclick="addFavorite(${movie.id})">
+                        <button onclick='addFavorite(${JSON.stringify(movie.id)})'>
                             Favorite
                         </button>
 
-                        <button onclick="addWatched(${movie.id})">
+                        <button onclick='addWatched(${JSON.stringify(movie.id)})'>
                             Watched
                         </button>
 
-                        <button onclick="addWatchLater(${movie.id})">
+                        <button onclick='addWatchLater(${JSON.stringify(movie.id)})'>
                             Watch Later
                         </button>
                     </div>
@@ -55,6 +61,7 @@ function displayMovies(movieList) {
     });
 }
 
+// Search movies using OMDb API
 async function searchMovie() {
     const searchInput = document.getElementById("searchInput");
     const searchText = searchInput.value.trim();
@@ -81,6 +88,7 @@ async function searchMovie() {
                 poster: movie.Poster
             }]);
         } else {
+            displayedMovies = [];
             document.getElementById("movieGrid").innerHTML =
                 "<p>Movie not found!</p>";
         }
@@ -92,8 +100,11 @@ async function searchMovie() {
     }
 }
 
+// Save movie to a user list
 async function addToList(id, listType) {
-    const movie = movies.find(m => String(m.id) === String(id));
+    const movie = displayedMovies.find(
+        m => String(m.id) === String(id)
+    );
 
     if (!movie) {
         alert("Movie not found!");
@@ -124,19 +135,22 @@ async function addToList(id, listType) {
     }
 }
 
+// Add to Favorites
 function addFavorite(id) {
     addToList(id, "favorites");
 }
 
+// Add to Watched
 function addWatched(id) {
     addToList(id, "watched");
 }
 
+// Add to Watch Later
 function addWatchLater(id) {
     addToList(id, "watchLater");
 }
 
-
+// Load saved user lists
 async function loadUserLists() {
     try {
         const [favoriteResponse, watchedResponse, laterResponse] =
@@ -146,7 +160,11 @@ async function loadUserLists() {
                 fetch("/api/lists/watchLater")
             ]);
 
-        if (!favoriteResponse.ok || !watchedResponse.ok || !laterResponse.ok) {
+        if (
+            !favoriteResponse.ok ||
+            !watchedResponse.ok ||
+            !laterResponse.ok
+        ) {
             throw new Error("Could not load movie lists");
         }
 
@@ -160,9 +178,8 @@ async function loadUserLists() {
         console.error("List loading error:", error);
     }
 }
-    updateDashboard();
 
-
+// Update dashboard counters
 function updateDashboard() {
     document.getElementById("totalMovies").textContent = movies.length;
     document.getElementById("favorites").textContent = favorites.length;
@@ -170,5 +187,7 @@ function updateDashboard() {
     document.getElementById("watchLater").textContent = watchLater.length;
 }
 
+// Load movies when page opens
 document.addEventListener("DOMContentLoaded", loadMovies);
+
 
