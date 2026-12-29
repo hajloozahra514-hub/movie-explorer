@@ -12,10 +12,9 @@ async function loadMovies() {
             throw new Error("Failed to load movies");
         }
 
-        movies = await response.json();
-        displayMovies(movies);
-        updateDashboard();
-
+       movies = await response.json();
+displayMovies(movies);
+await loadUserLists();
     } catch (error) {
         console.error("Error:", error);
         document.getElementById("movieGrid").innerHTML =
@@ -93,27 +92,75 @@ async function searchMovie() {
     }
 }
 
+async function addToList(id, listType) {
+    const movie = movies.find(m => String(m.id) === String(id));
+
+    if (!movie) {
+        alert("Movie not found!");
+        return;
+    }
+
+    try {
+        const response = await fetch(`/api/lists/${listType}`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(movie)
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.error || "Could not save movie");
+        }
+
+        await loadUserLists();
+        alert("Movie saved successfully!");
+
+    } catch (error) {
+        console.error("Save error:", error);
+        alert("Could not save movie. Please try again.");
+    }
+}
 
 function addFavorite(id) {
-    if (!favorites.includes(id)) {
-        favorites.push(id);
-    }
-    updateDashboard();
+    addToList(id, "favorites");
 }
 
 function addWatched(id) {
-    if (!watched.includes(id)) {
-        watched.push(id);
-    }
-    updateDashboard();
+    addToList(id, "watched");
 }
 
 function addWatchLater(id) {
-    if (!watchLater.includes(id)) {
-        watchLater.push(id);
-    }
-    updateDashboard();
+    addToList(id, "watchLater");
 }
+
+
+async function loadUserLists() {
+    try {
+        const [favoriteResponse, watchedResponse, laterResponse] =
+            await Promise.all([
+                fetch("/api/lists/favorites"),
+                fetch("/api/lists/watched"),
+                fetch("/api/lists/watchLater")
+            ]);
+
+        if (!favoriteResponse.ok || !watchedResponse.ok || !laterResponse.ok) {
+            throw new Error("Could not load movie lists");
+        }
+
+        favorites = await favoriteResponse.json();
+        watched = await watchedResponse.json();
+        watchLater = await laterResponse.json();
+
+        updateDashboard();
+
+    } catch (error) {
+        console.error("List loading error:", error);
+    }
+}
+    updateDashboard();
 
 
 function updateDashboard() {

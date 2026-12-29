@@ -1,6 +1,7 @@
 
 from flask import Flask, jsonify, send_from_directory, request
 import sqlite3
+from flask import abort
 import os
 import requests
 from dotenv import load_dotenv
@@ -23,8 +24,65 @@ def get_movies_from_database():
 
     connection.close()
     return movies
+def save_movie_to_list(movie, list_type):
+    connection = sqlite3.connect("movies.db")
+    cursor = connection.cursor()
+
+    cursor.execute("""
+        INSERT OR REPLACE INTO user_movie_lists
+        (movie_id, list_type, title, year, genre, rating, poster)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (
+        str(movie["id"]),
+        list_type,
+        movie["title"],
+        movie.get("year"),
+        movie.get("genre"),
+        movie.get("rating"),
+        movie.get("poster")
+    ))
+    connection.commit()
+    connection.close()
+def get_movies_from_list(list_type):
+    connection = sqlite3.connect("movies.db")
+    connection.row_factory = sqlite3.Row
+    cursor = connection.cursor()
+
+    cursor.execute("""
+        SELECT * FROM user_movie_lists
+        WHERE list_type = ?
+    """, (list_type,))
+
+    movies = [dict(row) for row in cursor.fetchall()]
+    connection.close()
+
+    return movies
 
 
+@app.route("/api/lists/<list_type>", methods=["GET"])
+def get_user_list(list_type):
+    if list_type not in ["favorites", "watched", "watchLater"]:
+        return jsonify({"error": "Invalid list type"}), 400
+
+    return jsonify(get_movies_from_list(list_type))
+
+
+@app.route("/api/lists/<list_type>", methods=["POST"])
+def add_movie_to_user_list(list_type):
+    if list_type not in ["favorites", "watched", "watchLater"]:
+        return jsonify({"error": "Invalid list type"}), 400
+
+    movie = request.get_json()
+
+    if not movie or not movie.get("id") or not movie.get("title"):
+        return jsonify({"error": "Invalid movie data"}), 400
+
+    save_movie_to_list(movie, list_type)
+
+    return jsonify({
+        "status": "success",
+        "message": "Movie saved successfully"
+    })
 def search_movie_from_omdb(title):
     url = "https://www.omdbapi.com/"
 
