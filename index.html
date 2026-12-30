@@ -51,8 +51,9 @@
         </section>
 
         <section class="stats">
+
             <div class="stat-card">
-                <h3>Total Movies</h3>
+                <h3>Total Saved Movies</h3>
                 <p id="totalMovies">0</p>
             </div>
 
@@ -70,8 +71,41 @@
                 <h3>Watch Later</h3>
                 <p id="watchLater">0</p>
             </div>
-        </section>
 
+            <div class="stat-card">
+                <h3>Unwatched Movies</h3>
+                <p id="unwatchedMovies">0</p>
+            </div>
+
+            <div class="stat-card">
+                <h3>Average Favorite Rating</h3>
+                <p id="averageFavoriteRating">-</p>
+            </div>
+
+        </section>
+<section class="dashboard-reports" id="dashboardReports">
+
+    <h2>📊 Your Movie Reports</h2>
+
+    <div class="reports-grid">
+
+        <div class="report-card">
+            <h3>Movies by Genre</h3>
+            <div id="genreChart">
+                <p>No genre data available.</p>
+            </div>
+        </div>
+
+        <div class="report-card">
+            <h3>Watched Movies Over Time</h3>
+            <div id="watchedChart">
+                <p>No watched history available yet.</p>
+            </div>
+        </div>
+
+    </div>
+
+</section>
         <section class="movies">
 
             <h2 id="movieSectionTitle">Popular Movies</h2>

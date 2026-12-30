@@ -447,13 +447,12 @@ function renderFilteredMovies(
                             Save Rating
                         </button>
 
-                        ${
-                            personalRating
-                                ? `<p class="my-rating-value">
+                        ${personalRating
+                ? `<p class="my-rating-value">
                                     My Rating: ${escapeHtml(personalRating)}/10
                                    </p>`
-                                : ""
-                        }
+                : ""
+            }
 
                     </div>
 
@@ -463,9 +462,8 @@ function renderFilteredMovies(
                             View Details
                         </button>
 
-                        ${
-                            showRemove
-                                ? `
+                        ${showRemove
+                ? `
                                     <button onclick='removeFromList(
                                         ${JSON.stringify(String(movie.id))},
                                         ${JSON.stringify(listType)}
@@ -473,7 +471,7 @@ function renderFilteredMovies(
                                         Remove
                                     </button>
                                 `
-                                : `
+                : `
                                     <button onclick='addFavorite(${JSON.stringify(String(movie.id))})'>
                                         Favorite
                                     </button>
@@ -486,7 +484,7 @@ function renderFilteredMovies(
                                         Watch Later
                                     </button>
                                 `
-                        }
+            }
 
                     </div>
 
@@ -792,7 +790,7 @@ async function loadUserLists() {
 
 function showCollection(listType) {
     hideRecommendationsUI();
-
+    document.getElementById("dashboardReports").style.display = "none";
     const collections = {
         favorites,
         watched,
@@ -834,7 +832,7 @@ function showCollection(listType) {
 
 function showHome() {
     hideRecommendationsUI();
-
+    document.getElementById("dashboardReports").style.display = "block";
     document.getElementById("movieSectionTitle").textContent =
         "Popular Movies";
 
@@ -871,16 +869,124 @@ async function removeFromList(id, listType) {
 // DASHBOARD STATISTICS
 // =====================================
 
-function updateDashboard() {
-    const total = document.getElementById("totalMovies");
-    const favoriteCount = document.getElementById("favorites");
-    const watchedCount = document.getElementById("watched");
-    const laterCount = document.getElementById("watchLater");
+// =====================================
+// DASHBOARD STATISTICS AND REPORTS
+// =====================================
 
-    if (total) total.textContent = movies.length;
-    if (favoriteCount) favoriteCount.textContent = favorites.length;
-    if (watchedCount) watchedCount.textContent = watched.length;
-    if (laterCount) laterCount.textContent = watchLater.length;
+async function updateDashboard() {
+    try {
+        const response = await fetch("/api/dashboard");
+
+        if (!response.ok) {
+            throw new Error("Could not load dashboard reports");
+        }
+
+        const data = await response.json();
+        const stats = data.stats;
+
+        document.getElementById("totalMovies").textContent =
+            stats.total_saved;
+
+        document.getElementById("favorites").textContent =
+            stats.favorites;
+
+        document.getElementById("watched").textContent =
+            stats.watched;
+
+        document.getElementById("watchLater").textContent =
+            watchLater.length;
+
+        document.getElementById("unwatchedMovies").textContent =
+            stats.unwatched;
+
+        document.getElementById("averageFavoriteRating").textContent =
+            stats.average_favorite_rating !== null
+                ? `${stats.average_favorite_rating}/10`
+                : "-";
+
+        renderGenreChart(data.genre_distribution);
+        renderWatchedChart(data.watched_history);
+
+    } catch (error) {
+        console.error("Dashboard error:", error);
+    }
+}
+
+
+function renderGenreChart(genres) {
+    const container = document.getElementById("genreChart");
+
+    if (!container) return;
+
+    if (!genres || genres.length === 0) {
+        container.innerHTML = "<p>No genre data available.</p>";
+        return;
+    }
+
+    const maxCount = Math.max(
+        ...genres.map(item => item.count),
+        1
+    );
+
+    container.innerHTML = genres.map(item => {
+        const percentage = (item.count / maxCount) * 100;
+
+        return `
+            <div class="chart-row">
+
+                <div class="chart-label">
+                    <span>${escapeHtml(item.genre)}</span>
+                    <strong>${item.count}</strong>
+                </div>
+
+                <div class="chart-track">
+                    <div class="chart-bar"
+                         style="width: ${percentage}%">
+                    </div>
+                </div>
+
+            </div>
+        `;
+    }).join("");
+}
+
+
+function renderWatchedChart(history) {
+    const container = document.getElementById("watchedChart");
+
+    if (!container) return;
+
+    if (!history || history.length === 0) {
+        container.innerHTML =
+            "<p>No watched history available yet.</p>";
+        return;
+    }
+
+    const maxCount = Math.max(
+        ...history.map(item => item.total),
+        1
+    );
+
+    container.innerHTML = history.map(item => {
+        const percentage = (item.total / maxCount) * 100;
+
+        return `
+            <div class="chart-row">
+
+                <div class="chart-label">
+                    <span>${escapeHtml(item.watched_date)}</span>
+                    <strong>${item.total}</strong>
+                </div>
+
+                <div class="chart-track">
+                    <div class="chart-bar"
+                         style="width: ${percentage}%">
+                    </div>
+                </div>
+
+            </div>
+        `;
+    }).join("");
 }
 
 
@@ -1104,7 +1210,9 @@ function refreshRecommendations(updateDisplay = true) {
 function showRecommendations() {
     const controls =
         document.getElementById("recommendationControls");
+    const reports = document.getElementById("dashboardReports");
 
+    if (reports) reports.style.display = "none";
     const filters =
         document.querySelector(".filter-section");
 
@@ -1123,7 +1231,9 @@ function showRecommendations() {
 function hideRecommendationsUI() {
     const controls =
         document.getElementById("recommendationControls");
+    const reports = document.getElementById("dashboardReports");
 
+    if (reports) reports.style.display = "block";
     const filters =
         document.querySelector(".filter-section");
 

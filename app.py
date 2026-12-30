@@ -26,7 +26,19 @@ def get_connection():
                 CHECK(personal_rating BETWEEN 1 AND 10)
         )
     """)
+    # Add date column safely without deleting existing data
+    columns = [
+        row["name"]
+        for row in connection.execute(
+            "PRAGMA table_info(user_movie_lists)"
+        ).fetchall()
+    ]
 
+    if "added_at" not in columns:
+        connection.execute("""
+            ALTER TABLE user_movie_lists
+            ADD COLUMN added_at TEXT
+        """)
     connection.commit()
     return connection
 
@@ -58,9 +70,17 @@ def save_movie_to_list(movie, list_type):
 
     try:
         connection.execute("""
-            INSERT OR REPLACE INTO user_movie_lists
-            (movie_id, list_type, title, year, genre, rating, poster)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO user_movie_lists
+            (movie_id, list_type, title, year, genre, rating, poster, added_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+
+            ON CONFLICT(movie_id, list_type)
+            DO UPDATE SET
+                title = excluded.title,
+                year = excluded.year,
+                genre = excluded.genre,
+                rating = excluded.rating,
+                poster = excluded.poster
         """, (
             str(movie["id"]),
             list_type,
@@ -75,7 +95,6 @@ def save_movie_to_list(movie, list_type):
 
     finally:
         connection.close()
-
 
 # Get movies from a user list
 def get_movies_from_list(list_type):
@@ -348,6 +367,119 @@ def remove_movie_from_user_list(list_type, movie_id):
     finally:
         connection.close()
 
+# =====================================
+# DASHBOARD REPORTS
+# =====================================
 
+@app.route("/api/dashboard")
+def dashboard_reports():
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        # Total unique saved movies
+        cursor.execute("""
+            SELECT COUNT(DISTINCT movie_id)
+            FROM user_movie_lists
+        """)
+        total_saved = cursor.fetchone()[0]
+
+        # Favorites count
+        cursor.execute("""
+            SELECT COUNT(DISTINCT movie_id)
+            FROM user_movie_lists
+            WHERE list_type = 'favorites'
+        """)
+        favorite_count = cursor.fetchone()[0]
+
+        # Watched count
+        cursor.execute("""
+            SELECT COUNT(DISTINCT movie_id)
+            FROM user_movie_lists
+            WHERE list_type = 'watched'
+        """)
+        watched_count = cursor.fetchone()[0]
+
+        # Unwatched saved movies
+        cursor.execute("""
+            SELECT COUNT(DISTINCT movie_id)
+            FROM user_movie_lists
+            WHERE movie_id NOT IN (
+                SELECT movie_id
+                FROM user_movie_lists
+                WHERE list_type = 'watched'
+            )
+        """)
+        unwatched_count = cursor.fetchone()[0]
+
+        # Average personal rating of favorite movies
+        cursor.execute("""
+            SELECT AVG(movie_ratings.personal_rating)
+            FROM user_movie_lists
+            JOIN movie_ratings
+            ON user_movie_lists.movie_id = movie_ratings.movie_id
+            WHERE user_movie_lists.list_type = 'favorites'
+        """)
+        average_rating = cursor.fetchone()[0]
+
+        # Genre distribution
+        cursor.execute("""
+            SELECT DISTINCT movie_id, genre
+            FROM user_movie_lists
+            WHERE genre IS NOT NULL
+        """)
+
+        genre_counts = {}
+
+        for row in cursor.fetchall():
+            for genre in row["genre"].split(","):
+                genre = genre.strip()
+
+                if genre and genre != "N/A":
+                    genre_counts[genre] = (
+                        genre_counts.get(genre, 0) + 1
+                    )
+
+        genre_distribution = [
+            {"genre": genre, "count": count}
+            for genre, count in sorted(
+                genre_counts.items(),
+                key=lambda item: item[1],
+                reverse=True
+            )
+        ]
+
+        # Watched movies over time
+        cursor.execute("""
+            SELECT DATE(added_at) AS watched_date,
+                   COUNT(DISTINCT movie_id) AS total
+            FROM user_movie_lists
+            WHERE list_type = 'watched'
+              AND added_at IS NOT NULL
+            GROUP BY DATE(added_at)
+            ORDER BY watched_date
+        """)
+
+        watched_history = [
+            dict(row) for row in cursor.fetchall()
+        ]
+
+        return jsonify({
+            "stats": {
+                "total_saved": total_saved,
+                "favorites": favorite_count,
+                "watched": watched_count,
+                "unwatched": unwatched_count,
+                "average_favorite_rating": round(
+                    average_rating, 1
+                ) if average_rating is not None else None
+            },
+            "genre_distribution": genre_distribution,
+            "watched_history": watched_history
+        })
+
+    finally:
+        connection.close()
 if __name__ == "__main__":
     app.run(debug=True)
