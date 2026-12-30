@@ -7,14 +7,19 @@ let movies = [];
 let favorites = [];
 let watched = [];
 let watchLater = [];
+
 let displayedMovies = [];
 let currentMovieList = [];
 let currentShowRemove = false;
 let currentListType = "";
 
 let ratingMap = {};
+
 let recommendationMovies = [];
 let recommendationMode = "personalized";
+
+let collectionSearchText = "";
+let collectionSortType = "default";
 
 
 // =====================================
@@ -32,7 +37,9 @@ function escapeHtml(value) {
 }
 
 function displayValue(value) {
-    return value && value !== "N/A" ? value : "Not available";
+    return value && value !== "N/A"
+        ? value
+        : "Not available";
 }
 
 function getMovieRating(movie) {
@@ -73,12 +80,12 @@ async function loadMovies() {
 
         updateMovieRatings();
 
-        // Load real posters from OMDb when needed
         movies = await Promise.all(
             movies.map(async movie => {
-                if (!movie.poster ||
-                    movie.poster.includes("placehold.co")) {
-
+                if (
+                    !movie.poster ||
+                    movie.poster.includes("placehold.co")
+                ) {
                     try {
                         const posterResponse = await fetch(
                             `/api/search?title=${encodeURIComponent(movie.title)}`
@@ -182,7 +189,6 @@ async function savePersonalRating(movieId) {
         alert("Your personal rating has been saved!");
 
         if (recommendationMode === "personalized") {
-            // Keep the current screen visible.
             refreshRecommendations(false);
         }
 
@@ -198,7 +204,7 @@ async function savePersonalRating(movieId) {
 // =====================================
 
 function displayMovies(movieList, showRemove = false, listType = "") {
-    currentMovieList = movieList;
+    currentMovieList = [...movieList];
     currentShowRemove = showRemove;
     currentListType = listType;
 
@@ -255,7 +261,7 @@ function applyMovieFilters() {
         document.getElementById("ratingFilter")?.value || 0
     );
 
-    const filteredMovies = currentMovieList.filter(movie => {
+    let filteredMovies = currentMovieList.filter(movie => {
         const genres = (movie.genre || "")
             .split(",")
             .map(item => item.trim());
@@ -278,6 +284,38 @@ function applyMovieFilters() {
         return genreMatch && yearMatch && ratingMatch;
     });
 
+    // Search and sort personal collections only
+    if (currentListType) {
+
+        const searchText = collectionSearchText.toLowerCase();
+
+        if (searchText) {
+            filteredMovies = filteredMovies.filter(movie =>
+                (movie.title || "")
+                    .toLowerCase()
+                    .includes(searchText)
+            );
+        }
+
+        if (collectionSortType === "title") {
+            filteredMovies.sort((a, b) =>
+                (a.title || "").localeCompare(b.title || "")
+            );
+
+        } else if (collectionSortType === "year") {
+            filteredMovies.sort((a, b) =>
+                (parseInt(b.year) || 0) -
+                (parseInt(a.year) || 0)
+            );
+
+        } else if (collectionSortType === "rating") {
+            filteredMovies.sort((a, b) =>
+                (parseFloat(b.rating) || 0) -
+                (parseFloat(a.rating) || 0)
+            );
+        }
+    }
+
     displayedMovies = filteredMovies;
 
     renderFilteredMovies(
@@ -296,6 +334,38 @@ function resetMovieFilters() {
     if (genre) genre.value = "";
     if (year) year.value = "";
     if (rating) rating.value = "0";
+
+    applyMovieFilters();
+}
+
+
+// =====================================
+// PERSONAL COLLECTION SEARCH AND SORT
+// =====================================
+
+function applyCollectionTools() {
+    collectionSearchText =
+        document.getElementById("collectionSearch")?.value || "";
+
+    collectionSortType =
+        document.getElementById("collectionSort")?.value || "default";
+
+    applyMovieFilters();
+}
+
+
+function resetCollectionTools() {
+    const searchInput =
+        document.getElementById("collectionSearch");
+
+    const sortSelect =
+        document.getElementById("collectionSort");
+
+    if (searchInput) searchInput.value = "";
+    if (sortSelect) sortSelect.value = "default";
+
+    collectionSearchText = "";
+    collectionSortType = "default";
 
     applyMovieFilters();
 }
@@ -673,6 +743,7 @@ async function addToList(id, listType) {
         }
 
         await loadUserLists();
+
         alert("Movie saved successfully!");
 
     } catch (error) {
@@ -735,6 +806,24 @@ function showCollection(listType) {
     };
 
     if (!collections[listType]) return;
+
+    const tools = document.getElementById("collectionTools");
+
+    if (tools) {
+        tools.style.display = "flex";
+    }
+
+    collectionSearchText = "";
+    collectionSortType = "default";
+
+    const searchInput =
+        document.getElementById("collectionSearch");
+
+    const sortSelect =
+        document.getElementById("collectionSort");
+
+    if (searchInput) searchInput.value = "";
+    if (sortSelect) sortSelect.value = "default";
 
     document.getElementById("movieSectionTitle").textContent =
         titles[listType];
@@ -1019,8 +1108,12 @@ function showRecommendations() {
     const filters =
         document.querySelector(".filter-section");
 
+    const collectionTools =
+        document.getElementById("collectionTools");
+
     if (controls) controls.style.display = "block";
     if (filters) filters.style.display = "none";
+    if (collectionTools) collectionTools.style.display = "none";
 
     populateSimilarMovieSelect();
     showPersonalizedRecommendations();
@@ -1034,8 +1127,12 @@ function hideRecommendationsUI() {
     const filters =
         document.querySelector(".filter-section");
 
+    const collectionTools =
+        document.getElementById("collectionTools");
+
     if (controls) controls.style.display = "none";
     if (filters) filters.style.display = "flex";
+    if (collectionTools) collectionTools.style.display = "none";
 }
 
 
