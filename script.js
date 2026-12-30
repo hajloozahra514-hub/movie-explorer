@@ -5,6 +5,10 @@ let watched = [];
 let watchLater = [];
 let displayedMovies = [];
 
+let currentMovieList = [];
+let currentShowRemove = false;
+let currentListType = "";
+
 // Safely display text received from the API
 function escapeHtml(value) {
     return String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -31,6 +35,7 @@ async function loadMovies() {
 
         movies = await response.json();
 
+        // Get real posters from OMDb for sample movies
         movies = await Promise.all(
             movies.map(async movie => {
                 if (!movie.poster || movie.poster.includes("placehold.co")) {
@@ -41,9 +46,11 @@ async function loadMovies() {
 
                         const details = await posterResponse.json();
 
-                        if (details.Response === "True" &&
+                        if (
+                            details.Response === "True" &&
                             details.Poster &&
-                            details.Poster !== "N/A") {
+                            details.Poster !== "N/A"
+                        ) {
                             movie.poster = details.Poster;
                         }
                     } catch (error) {
@@ -60,20 +67,114 @@ async function loadMovies() {
 
     } catch (error) {
         console.error("Error:", error);
+
         document.getElementById("movieGrid").innerHTML =
             "<p>Could not load movies. Please try again.</p>";
     }
 }
 
-// Display movies
+// Display movies and prepare filters
 function displayMovies(movieList, showRemove = false, listType = "") {
+    currentMovieList = movieList;
+    currentShowRemove = showRemove;
+    currentListType = listType;
+
+    const genreFilter = document.getElementById("genreFilter");
+    const yearFilter = document.getElementById("yearFilter");
+    const ratingFilter = document.getElementById("ratingFilter");
+
+    if (genreFilter) genreFilter.value = "";
+    if (yearFilter) yearFilter.value = "";
+    if (ratingFilter) ratingFilter.value = "0";
+
+    updateFilterOptions();
+    applyMovieFilters();
+}
+
+// Create genre filter options
+function updateFilterOptions() {
+    const genreFilter = document.getElementById("genreFilter");
+
+    if (!genreFilter) return;
+
+    const genres = new Set([
+        "Action",
+        "Adventure",
+        "Animation",
+        "Comedy",
+        "Crime",
+        "Drama",
+        "Fantasy",
+        "Horror",
+        "Mystery",
+        "Romance",
+        "Sci-Fi",
+        "Thriller"
+    ]);
+
+    currentMovieList.forEach(movie => {
+        if (movie.genre && movie.genre !== "N/A") {
+            movie.genre.split(",").forEach(genre => {
+                genres.add(genre.trim());
+            });
+        }
+    });
+
+    genreFilter.innerHTML = '<option value="">All Genres</option>';
+
+    [...genres].sort().forEach(genre => {
+        const option = document.createElement("option");
+        option.value = genre;
+        option.textContent = genre;
+        genreFilter.appendChild(option);
+    });
+}
+
+// Apply selected filters
+function applyMovieFilters() {
+    const genre = document.getElementById("genreFilter")?.value || "";
+    const year = document.getElementById("yearFilter")?.value.trim() || "";
+
+    const minimumRating = Number(
+        document.getElementById("ratingFilter")?.value || 0
+    );
+
+    const filteredMovies = currentMovieList.filter(movie => {
+        const movieGenres = (movie.genre || "")
+            .split(",")
+            .map(item => item.trim());
+
+        const genreMatch = !genre || movieGenres.includes(genre);
+
+        const movieYear = String(movie.year || "").match(/\d{4}/);
+        const yearMatch = !year ||
+            (movieYear && movieYear[0] === year);
+
+        const rating = parseFloat(movie.rating);
+        const ratingMatch = minimumRating === 0 ||
+            (!isNaN(rating) && rating >= minimumRating);
+
+        return genreMatch && yearMatch && ratingMatch;
+    });
+
+    displayedMovies = filteredMovies;
+
+    renderFilteredMovies(
+        filteredMovies,
+        currentShowRemove,
+        currentListType
+    );
+}
+
+// Display filtered movie cards
+function renderFilteredMovies(movieList, showRemove = false, listType = "") {
     const movieGrid = document.getElementById("movieGrid");
 
-    displayedMovies = movieList;
     movieGrid.innerHTML = "";
 
     if (movieList.length === 0) {
-        movieGrid.innerHTML = "<p>No movies found in this list.</p>";
+        movieGrid.innerHTML =
+            "<p>No movies match the selected filters.</p>";
         return;
     }
 
@@ -122,6 +223,15 @@ function displayMovies(movieList, showRemove = false, listType = "") {
             </div>
         `;
     });
+}
+
+// Reset all filters
+function resetMovieFilters() {
+    document.getElementById("genreFilter").value = "";
+    document.getElementById("yearFilter").value = "";
+    document.getElementById("ratingFilter").value = "0";
+
+    applyMovieFilters();
 }
 
 // Open full movie details
@@ -233,6 +343,7 @@ async function openMovieDetails(id) {
                         ${escapeHtml(displayValue(details.imdbVotes))}</p>
 
                     <h3>Plot Summary</h3>
+
                     <p class="details-plot">
                         ${escapeHtml(displayValue(details.Plot))}
                     </p>
@@ -242,6 +353,7 @@ async function openMovieDetails(id) {
 
     } catch (error) {
         console.error("Movie details error:", error);
+
         detailsBody.innerHTML =
             "<p>Could not load movie details. Please try again.</p>";
     }
@@ -291,6 +403,7 @@ async function searchMovie() {
 
         } else {
             displayedMovies = [];
+            currentMovieList = [];
 
             document.getElementById("movieSectionTitle").textContent =
                 "Search Results";
@@ -301,6 +414,7 @@ async function searchMovie() {
 
     } catch (error) {
         console.error("Search error:", error);
+
         document.getElementById("movieGrid").innerHTML =
             "<p>Search failed. Please try again.</p>";
     }
@@ -363,9 +477,11 @@ async function loadUserLists() {
                 fetch("/api/lists/watchLater")
             ]);
 
-        if (!favoriteResponse.ok ||
+        if (
+            !favoriteResponse.ok ||
             !watchedResponse.ok ||
-            !laterResponse.ok) {
+            !laterResponse.ok
+        ) {
             throw new Error("Could not load lists");
         }
 
@@ -443,6 +559,7 @@ function updateDashboard() {
     document.getElementById("watchLater").textContent = watchLater.length;
 }
 
+// Close details with Escape key
 document.addEventListener("keydown", event => {
     if (event.key === "Escape") {
         closeMovieDetails();

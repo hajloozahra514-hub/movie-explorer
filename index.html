@@ -1,13 +1,16 @@
+
 <!DOCTYPE html>
 <html lang="en">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap"
         rel="stylesheet">
+
     <title>Movie Explorer</title>
     <link rel="stylesheet" href="style.css">
 </head>
@@ -15,7 +18,7 @@
 <body>
 
     <aside class="sidebar">
-       <h2>🎬 Movie Explorer</h2>
+        <h2>🎬 Movie Explorer</h2>
 
         <nav>
             <a href="#" onclick="showHome(); return false;">🏠 Dashboard</a>
@@ -33,13 +36,17 @@
                 <h1>Movie Dashboard</h1>
                 <p>Discover your next favorite movie.</p>
             </div>
+
             <div class="profile">👤 My Profile</div>
         </header>
 
         <section class="search-section">
             <h2>Find Your Movie</h2>
+
             <div class="search-box">
-                <input type="text" id="searchInput" placeholder="Search movies or TV series...">
+                <input type="text" id="searchInput"
+                    placeholder="Search movies or TV series...">
+
                 <button onclick="searchMovie()">Search</button>
             </div>
         </section>
@@ -67,7 +74,52 @@
         </section>
 
         <section class="movies">
-           <h2 id="movieSectionTitle">Popular Movies</h2>
+
+            <h2 id="movieSectionTitle">Popular Movies</h2>
+
+            <div class="filter-section">
+
+                <!-- Genre Filter -->
+                <div class="filter-group">
+                    <label for="genreFilter">Genre</label>
+
+                    <select id="genreFilter" onchange="applyMovieFilters()">
+                        <option value="">All Genres</option>
+                    </select>
+                </div>
+
+                <!-- Manual Year Filter -->
+                <div class="filter-group">
+                    <label for="yearFilter">Release Year</label>
+
+                    <input
+                        type="number"
+                        id="yearFilter"
+                        placeholder="Enter year (e.g. 2020)"
+                        min="1888"
+                        max="2100"
+                        oninput="applyMovieFilters()"
+                    >
+                </div>
+
+                <!-- IMDb Rating Filter -->
+                <div class="filter-group">
+                    <label for="ratingFilter">Minimum IMDb Rating</label>
+
+                    <select id="ratingFilter" onchange="applyMovieFilters()">
+                        <option value="0">Any Rating</option>
+                        <option value="6">6+</option>
+                        <option value="7">7+</option>
+                        <option value="8">8+</option>
+                        <option value="9">9+</option>
+                    </select>
+                </div>
+
+                <button class="reset-filters" onclick="resetMovieFilters()">
+                    Reset Filters
+                </button>
+
+            </div>
 
             <div class="movie-grid" id="movieGrid">
                 <div class="movie-card">
@@ -76,11 +128,12 @@
                     <p>Discover amazing movies here.</p>
                 </div>
             </div>
+
         </section>
 
     </main>
 
     <script src="script.js"></script>
-</body>
 
+</body>
 </html>
