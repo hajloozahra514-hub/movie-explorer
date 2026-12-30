@@ -633,3 +633,52 @@ header p {
 .filter-group input:focus {
     border-color: var(--gold);
 }
+.personal-rating-box {
+    margin: 12px 0;
+    padding: 12px;
+    background: #181818;
+    border: 1px solid #494034;
+    border-radius: 8px;
+}
+
+.personal-rating-box label {
+    display: block;
+    margin-bottom: 8px;
+    color: #d99a42;
+    font-size: 13px;
+}
+
+.personal-rating-box select {
+    width: 100%;
+    padding: 9px;
+    margin-bottom: 8px;
+    background: #111;
+    color: #f5f0e8;
+    border: 1px solid #494034;
+    border-radius: 6px;
+}
+
+.personal-rating-box button {
+    width: 100%;
+    padding: 9px;
+    background: #d99a42;
+    color: #111;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: bold;
+}
+
+.personal-rating-box button:hover {
+    background: #efad52;
+}
+
+.personal-rating-box button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.my-rating-value {
+    color: #d99a42;
+    font-weight: bold;
+}
