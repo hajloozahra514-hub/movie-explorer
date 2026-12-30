@@ -14,69 +14,95 @@ app = Flask(__name__, static_folder=None)
 VALID_LISTS = ["favorites", "watched", "watchLater"]
 
 
-# Connect to database
+# Connect to database and safely create ratings table if needed
 def get_connection():
     connection = sqlite3.connect("movies.db")
     connection.row_factory = sqlite3.Row
+
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS movie_ratings (
+            movie_id TEXT PRIMARY KEY,
+            personal_rating INTEGER NOT NULL
+                CHECK(personal_rating BETWEEN 1 AND 10)
+        )
+    """)
+
+    connection.commit()
     return connection
 
 
 # Get movies from main database
 def get_movies_from_database():
     connection = get_connection()
-    cursor = connection.cursor()
 
-    cursor.execute("SELECT * FROM movies")
-    movies = [dict(row) for row in cursor.fetchall()]
+    try:
+        cursor = connection.cursor()
 
-    connection.close()
-    return movies
+        cursor.execute("""
+            SELECT movies.*,
+                   movie_ratings.personal_rating
+            FROM movies
+            LEFT JOIN movie_ratings
+            ON CAST(movies.id AS TEXT) = movie_ratings.movie_id
+        """)
+
+        return [dict(row) for row in cursor.fetchall()]
+
+    finally:
+        connection.close()
 
 
 # Save movie to a user list
 def save_movie_to_list(movie, list_type):
     connection = get_connection()
-    cursor = connection.cursor()
 
-    cursor.execute("""
-        INSERT OR REPLACE INTO user_movie_lists
-        (movie_id, list_type, title, year, genre, rating, poster)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    """, (
-        str(movie["id"]),
-        list_type,
-        movie["title"],
-        movie.get("year"),
-        movie.get("genre"),
-        movie.get("rating"),
-        movie.get("poster")
-    ))
+    try:
+        connection.execute("""
+            INSERT OR REPLACE INTO user_movie_lists
+            (movie_id, list_type, title, year, genre, rating, poster)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (
+            str(movie["id"]),
+            list_type,
+            movie["title"],
+            movie.get("year"),
+            movie.get("genre"),
+            movie.get("rating"),
+            movie.get("poster")
+        ))
 
-    connection.commit()
-    connection.close()
+        connection.commit()
+
+    finally:
+        connection.close()
 
 
 # Get movies from a user list
 def get_movies_from_list(list_type):
     connection = get_connection()
-    cursor = connection.cursor()
 
-    cursor.execute("""
-        SELECT
-            movie_id AS id,
-            title,
-            year,
-            genre,
-            rating,
-            poster
-        FROM user_movie_lists
-        WHERE list_type = ?
-    """, (list_type,))
+    try:
+        cursor = connection.cursor()
 
-    movies = [dict(row) for row in cursor.fetchall()]
+        cursor.execute("""
+            SELECT
+                user_movie_lists.movie_id AS id,
+                user_movie_lists.title,
+                user_movie_lists.year,
+                user_movie_lists.genre,
+                user_movie_lists.rating,
+                user_movie_lists.poster,
+                movie_ratings.personal_rating
+            FROM user_movie_lists
+            LEFT JOIN movie_ratings
+            ON user_movie_lists.movie_id = movie_ratings.movie_id
+            WHERE user_movie_lists.list_type = ?
+        """, (list_type,))
 
-    connection.close()
-    return movies
+        return [dict(row) for row in cursor.fetchall()]
+
+    finally:
+        connection.close()
 
 
 # Search movie using OMDb
@@ -151,6 +177,99 @@ def search_movie():
         }), 502
 
 
+# Get all personal ratings
+@app.route("/api/ratings", methods=["GET"])
+def get_all_personal_ratings():
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT movie_id, personal_rating
+            FROM movie_ratings
+        """)
+
+        ratings = [dict(row) for row in cursor.fetchall()]
+
+        return jsonify(ratings)
+
+    finally:
+        connection.close()
+
+
+# Get a personal rating for one movie
+@app.route("/api/ratings/<path:movie_id>", methods=["GET"])
+def get_personal_rating(movie_id):
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT personal_rating
+            FROM movie_ratings
+            WHERE movie_id = ?
+        """, (str(movie_id),))
+
+        result = cursor.fetchone()
+
+        return jsonify({
+            "movie_id": movie_id,
+            "personal_rating": result["personal_rating"] if result else None
+        })
+
+    finally:
+        connection.close()
+
+
+# Add or update a personal rating
+@app.route("/api/ratings/<path:movie_id>", methods=["PUT", "POST"])
+def save_personal_rating(movie_id):
+    data = request.get_json(silent=True) or {}
+    rating = data.get("personal_rating")
+
+    if isinstance(rating, bool) or not isinstance(rating, int):
+        return jsonify({
+            "error": "Rating must be a whole number"
+        }), 400
+
+    if rating < 1 or rating > 10:
+        return jsonify({
+            "error": "Rating must be between 1 and 10"
+        }), 400
+
+    connection = get_connection()
+
+    try:
+        connection.execute("""
+            INSERT INTO movie_ratings (movie_id, personal_rating)
+            VALUES (?, ?)
+            ON CONFLICT(movie_id)
+            DO UPDATE SET personal_rating = excluded.personal_rating
+        """, (str(movie_id), rating))
+
+        connection.commit()
+
+        return jsonify({
+            "status": "success",
+            "message": "Personal rating saved successfully",
+            "movie_id": movie_id,
+            "personal_rating": rating
+        })
+
+    except sqlite3.Error:
+        connection.rollback()
+        app.logger.exception("Database error while saving personal rating")
+
+        return jsonify({
+            "error": "Could not save personal rating"
+        }), 500
+
+    finally:
+        connection.close()
+
+
 # Get a user collection
 @app.route("/api/lists/<list_type>", methods=["GET"])
 def get_user_list(list_type):
@@ -172,7 +291,9 @@ def add_movie_to_user_list(list_type):
         return jsonify({"error": "Invalid movie data"}), 400
 
     if not movie.get("id") or not movie.get("title"):
-        return jsonify({"error": "Movie ID and title are required"}), 400
+        return jsonify({
+            "error": "Movie ID and title are required"
+        }), 400
 
     try:
         save_movie_to_list(movie, list_type)
@@ -191,15 +312,16 @@ def add_movie_to_user_list(list_type):
 
 
 # Remove a movie from a user collection
-@app.route("/api/lists/<list_type>/<movie_id>", methods=["DELETE"])
+@app.route("/api/lists/<list_type>/<path:movie_id>", methods=["DELETE"])
 def remove_movie_from_user_list(list_type, movie_id):
     if list_type not in VALID_LISTS:
         return jsonify({"error": "Invalid list type"}), 400
 
     connection = get_connection()
-    cursor = connection.cursor()
 
     try:
+        cursor = connection.cursor()
+
         cursor.execute("""
             DELETE FROM user_movie_lists
             WHERE movie_id = ? AND list_type = ?
