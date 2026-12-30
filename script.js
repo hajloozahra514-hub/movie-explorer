@@ -1,14 +1,26 @@
+
+// =====================================
+// MOVIE EXPLORER - MAIN JAVASCRIPT
+// =====================================
+
 let movies = [];
 let favorites = [];
 let watched = [];
 let watchLater = [];
 let displayedMovies = [];
-
 let currentMovieList = [];
 let currentShowRemove = false;
 let currentListType = "";
 
-// Safely display text
+let ratingMap = {};
+let recommendationMovies = [];
+let recommendationMode = "personalized";
+
+
+// =====================================
+// HELPER FUNCTIONS
+// =====================================
+
 function escapeHtml(value) {
     return String(value ?? "").replace(/[&<>"']/g, char => ({
         "&": "&amp;",
@@ -23,7 +35,27 @@ function displayValue(value) {
     return value && value !== "N/A" ? value : "Not available";
 }
 
-// Load movies
+function getMovieRating(movie) {
+    return ratingMap[String(movie.id)] ??
+        movie.personal_rating ??
+        "";
+}
+
+function updateMovieRatings() {
+    [...movies, ...favorites, ...watched, ...watchLater]
+        .forEach(movie => {
+            if (movie) {
+                movie.personal_rating =
+                    ratingMap[String(movie.id)] ?? null;
+            }
+        });
+}
+
+
+// =====================================
+// LOAD DATA
+// =====================================
+
 async function loadMovies() {
     try {
         const response = await fetch("/api/movies");
@@ -34,44 +66,59 @@ async function loadMovies() {
 
         movies = await response.json();
 
-        movies = await Promise.all(movies.map(async movie => {
-            if (!movie.poster || movie.poster.includes("placehold.co")) {
-                try {
-                    const posterResponse = await fetch(
-                        `/api/search?title=${encodeURIComponent(movie.title)}`
-                    );
+        await Promise.all([
+            loadUserLists(),
+            loadPersonalRatings()
+        ]);
 
-                    const details = await posterResponse.json();
+        updateMovieRatings();
 
-                    if (
-                        details.Response === "True" &&
-                        details.Poster &&
-                        details.Poster !== "N/A"
-                    ) {
-                        movie.poster = details.Poster;
+        // Load real posters from OMDb when needed
+        movies = await Promise.all(
+            movies.map(async movie => {
+                if (!movie.poster ||
+                    movie.poster.includes("placehold.co")) {
+
+                    try {
+                        const posterResponse = await fetch(
+                            `/api/search?title=${encodeURIComponent(movie.title)}`
+                        );
+
+                        const details = await posterResponse.json();
+
+                        if (
+                            details.Response === "True" &&
+                            details.Poster &&
+                            details.Poster !== "N/A"
+                        ) {
+                            movie.poster = details.Poster;
+                        }
+
+                    } catch (error) {
+                        console.error("Poster loading error:", error);
                     }
-                } catch (error) {
-                    console.error("Poster loading error:", error);
                 }
-            }
 
-            return movie;
-        }));
+                return movie;
+            })
+        );
 
-        await loadUserLists();
-        await loadPersonalRatings();
-
-        displayMovies(movies);
+        updateDashboard();
+        showHome();
 
     } catch (error) {
-        console.error("Error:", error);
+        console.error("Movie loading error:", error);
+
         document.getElementById("movieGrid").innerHTML =
             "<p>Could not load movies. Please try again.</p>";
     }
 }
 
 
-// Load all personal ratings and attach them to movie objects
+// =====================================
+// PERSONAL RATINGS
+// =====================================
+
 async function loadPersonalRatings() {
     try {
         const response = await fetch("/api/ratings");
@@ -82,59 +129,23 @@ async function loadPersonalRatings() {
 
         const ratings = await response.json();
 
-        const ratingMap = {};
+        ratingMap = {};
 
         ratings.forEach(item => {
-            ratingMap[String(item.movie_id)] = item.rating;
-        });
-
-        const allMovies = [
-            ...movies,
-            ...favorites,
-            ...watched,
-            ...watchLater,
-            ...currentMovieList,
-            ...displayedMovies
-        ];
-
-        allMovies.forEach(movie => {
-            if (movie) {
-                movie.personal_rating =
-                    ratingMap[String(movie.id)] ?? null;
-            }
+            ratingMap[String(item.movie_id)] =
+                item.personal_rating;
         });
 
     } catch (error) {
-        console.error("Personal rating loading error:", error);
+        console.error("Rating loading error:", error);
     }
 }
 
 
-// Update rating in all current movie arrays
-function updateMovieRating(movieId, rating) {
-    const allMovies = [
-        ...movies,
-        ...favorites,
-        ...watched,
-        ...watchLater,
-        ...currentMovieList,
-        ...displayedMovies
-    ];
-
-    allMovies.forEach(movie => {
-        if (movie && String(movie.id) === String(movieId)) {
-            movie.personal_rating = rating;
-        }
-    });
-}
-
-
-// Save or update personal rating
-async function savePersonalRating(movieId, button) {
-    const card = button.closest(".movie-info");
-    const select = card
-        ? card.querySelector(".personal-rating-select")
-        : document.querySelector("#detailsRatingSelect");
+async function savePersonalRating(movieId) {
+    const select = document.getElementById(
+        `personalRating-${movieId}`
+    );
 
     if (!select) return;
 
@@ -145,9 +156,6 @@ async function savePersonalRating(movieId, button) {
         return;
     }
 
-    button.disabled = true;
-    button.textContent = "Saving...";
-
     try {
         const response = await fetch(
             `/api/ratings/${encodeURIComponent(movieId)}`,
@@ -156,7 +164,9 @@ async function savePersonalRating(movieId, button) {
                 headers: {
                     "Content-Type": "application/json"
                 },
-                body: JSON.stringify({ rating })
+                body: JSON.stringify({
+                    personal_rating: rating
+                })
             }
         );
 
@@ -166,40 +176,27 @@ async function savePersonalRating(movieId, button) {
             throw new Error(result.error || "Could not save rating");
         }
 
-        updateMovieRating(movieId, rating);
+        ratingMap[String(movieId)] = rating;
+        updateMovieRatings();
 
-        if (card) {
-            const label = card.querySelector(".my-rating-value");
-            if (label) {
-                label.textContent = `⭐ My Rating: ${rating}/10`;
-            }
+        alert("Your personal rating has been saved!");
+
+        if (recommendationMode === "personalized") {
+            // Keep the current screen visible.
+            refreshRecommendations(false);
         }
-
-        const detailsLabel = document.getElementById("detailsMyRating");
-
-        if (detailsLabel) {
-            detailsLabel.textContent = `⭐ My Rating: ${rating}/10`;
-        }
-
-        button.textContent = "Saved!";
-        button.disabled = false;
-
-        setTimeout(() => {
-            if (button.isConnected) {
-                button.textContent = "Save Rating";
-            }
-        }, 1500);
 
     } catch (error) {
-        console.error("Rating save error:", error);
-        alert(error.message || "Could not save your rating.");
-        button.disabled = false;
-        button.textContent = "Save Rating";
+        console.error("Rating saving error:", error);
+        alert("Could not save your rating. Please try again.");
     }
 }
 
 
-// Display movies and prepare filters
+// =====================================
+// MOVIE DISPLAY AND FILTERS
+// =====================================
+
 function displayMovies(movieList, showRemove = false, listType = "") {
     currentMovieList = movieList;
     currentShowRemove = showRemove;
@@ -218,17 +215,12 @@ function displayMovies(movieList, showRemove = false, listType = "") {
 }
 
 
-// Create genre filter options
 function updateFilterOptions() {
     const genreFilter = document.getElementById("genreFilter");
 
     if (!genreFilter) return;
 
-    const genres = new Set([
-        "Action", "Adventure", "Animation", "Comedy",
-        "Crime", "Drama", "Fantasy", "Horror",
-        "Mystery", "Romance", "Sci-Fi", "Thriller"
-    ]);
+    const genres = new Set();
 
     currentMovieList.forEach(movie => {
         if (movie.genre && movie.genre !== "N/A") {
@@ -238,39 +230,49 @@ function updateFilterOptions() {
         }
     });
 
-    genreFilter.innerHTML = '<option value="">All Genres</option>';
+    genreFilter.innerHTML =
+        '<option value="">All Genres</option>';
 
     [...genres].sort().forEach(genre => {
         const option = document.createElement("option");
+
         option.value = genre;
         option.textContent = genre;
+
         genreFilter.appendChild(option);
     });
 }
 
 
-// Apply filters
 function applyMovieFilters() {
-    const genre = document.getElementById("genreFilter")?.value || "";
-    const year = document.getElementById("yearFilter")?.value.trim() || "";
+    const genre =
+        document.getElementById("genreFilter")?.value || "";
+
+    const year =
+        document.getElementById("yearFilter")?.value.trim() || "";
 
     const minimumRating = Number(
         document.getElementById("ratingFilter")?.value || 0
     );
 
     const filteredMovies = currentMovieList.filter(movie => {
-        const movieGenres = (movie.genre || "")
+        const genres = (movie.genre || "")
             .split(",")
             .map(item => item.trim());
 
-        const genreMatch = !genre || movieGenres.includes(genre);
+        const genreMatch =
+            !genre || genres.includes(genre);
 
-        const movieYear = String(movie.year || "").match(/\d{4}/);
-        const yearMatch = !year ||
-            (movieYear && movieYear[0] === year);
+        const movieYear =
+            String(movie.year || "").match(/\d{4}/);
+
+        const yearMatch =
+            !year || (movieYear && movieYear[0] === year);
 
         const rating = parseFloat(movie.rating);
-        const ratingMatch = minimumRating === 0 ||
+
+        const ratingMatch =
+            minimumRating === 0 ||
             (!isNaN(rating) && rating >= minimumRating);
 
         return genreMatch && yearMatch && ratingMatch;
@@ -286,97 +288,138 @@ function applyMovieFilters() {
 }
 
 
-// Display movie cards
-function renderFilteredMovies(movieList, showRemove = false, listType = "") {
+function resetMovieFilters() {
+    const genre = document.getElementById("genreFilter");
+    const year = document.getElementById("yearFilter");
+    const rating = document.getElementById("ratingFilter");
+
+    if (genre) genre.value = "";
+    if (year) year.value = "";
+    if (rating) rating.value = "0";
+
+    applyMovieFilters();
+}
+
+
+// =====================================
+// RENDER MOVIE CARDS
+// =====================================
+
+function renderFilteredMovies(
+    movieList,
+    showRemove = false,
+    listType = ""
+) {
     const movieGrid = document.getElementById("movieGrid");
+
+    if (!movieGrid) return;
 
     movieGrid.innerHTML = "";
 
-    if (movieList.length === 0) {
+    if (!movieList || movieList.length === 0) {
         movieGrid.innerHTML =
-            "<p>No movies match the selected filters.</p>";
+            "<p>No movies found in this section.</p>";
         return;
     }
 
     movieList.forEach(movie => {
-        const poster = movie.poster && movie.poster !== "N/A"
-            ? escapeHtml(movie.poster)
-            : "";
+        const poster =
+            movie.poster && movie.poster !== "N/A"
+                ? `<img src="${escapeHtml(movie.poster)}"
+                        alt="${escapeHtml(movie.title)}">`
+                : `<div class="poster">🎥</div>`;
 
-        const personalRating = movie.personal_rating
-            ? `⭐ My Rating: ${movie.personal_rating}/10`
-            : "My Rating: Not rated yet";
+        const personalRating = getMovieRating(movie);
+
+        const ratingOptions = Array.from(
+            { length: 10 },
+            (_, index) => {
+                const value = index + 1;
+
+                return `
+                    <option value="${value}"
+                        ${Number(personalRating) === value ? "selected" : ""}>
+                        ${value}
+                    </option>
+                `;
+            }
+        ).join("");
 
         movieGrid.innerHTML += `
             <div class="movie-card">
-                ${poster
-                    ? `<img src="${poster}" alt="${escapeHtml(movie.title)}">`
-                    : `<div class="poster">🎥</div>`
-                }
+
+                ${poster}
 
                 <div class="movie-info">
+
                     <h3>${escapeHtml(movie.title)}</h3>
 
-                    <p>${escapeHtml(movie.year)} |
-                       ${escapeHtml(movie.genre)}</p>
+                    <p>
+                        ${escapeHtml(movie.year || "N/A")}
+                        |
+                        ${escapeHtml(movie.genre || "N/A")}
+                    </p>
 
-                    <p>⭐ IMDb: ${escapeHtml(movie.rating)}</p>
-
-                    <p class="my-rating-value">
-                        ${personalRating}
+                    <p>
+                        ⭐ IMDb: ${escapeHtml(movie.rating || "N/A")}
                     </p>
 
                     <div class="personal-rating-box">
-                        <label>Rate this movie (1-10):</label>
 
-                        <select class="personal-rating-select">
-                            <option value="">Choose rating</option>
-                            ${Array.from({ length: 10 }, (_, i) => {
-                                const value = i + 1;
-                                return `
-                                    <option value="${value}"
-                                        ${movie.personal_rating === value
-                                            ? "selected" : ""}>
-                                        ${value}/10
-                                    </option>
-                                `;
-                            }).join("")}
+                        <label>My Personal Rating</label>
+
+                        <select id="personalRating-${escapeHtml(movie.id)}">
+                            <option value="">Select rating</option>
+                            ${ratingOptions}
                         </select>
 
-                        <button onclick='savePersonalRating(
-                            ${JSON.stringify(movie.id)}, this
-                        )'>
+                        <button onclick='savePersonalRating(${JSON.stringify(String(movie.id))})'>
                             Save Rating
                         </button>
+
+                        ${
+                            personalRating
+                                ? `<p class="my-rating-value">
+                                    My Rating: ${escapeHtml(personalRating)}/10
+                                   </p>`
+                                : ""
+                        }
+
                     </div>
 
                     <div class="movie-actions">
-                        <button onclick='openMovieDetails(
-                            ${JSON.stringify(movie.id)}
-                        )'>
+
+                        <button onclick='openMovieDetails(${JSON.stringify(String(movie.id))})'>
                             View Details
                         </button>
 
-                        ${showRemove
-                            ? `<button onclick='removeFromList(
-                                ${JSON.stringify(movie.id)},
-                                ${JSON.stringify(listType)}
-                            )'>Remove</button>`
-                            : `
-                                <button onclick='addFavorite(
-                                    ${JSON.stringify(movie.id)}
-                                )'>Favorite</button>
+                        ${
+                            showRemove
+                                ? `
+                                    <button onclick='removeFromList(
+                                        ${JSON.stringify(String(movie.id))},
+                                        ${JSON.stringify(listType)}
+                                    )'>
+                                        Remove
+                                    </button>
+                                `
+                                : `
+                                    <button onclick='addFavorite(${JSON.stringify(String(movie.id))})'>
+                                        Favorite
+                                    </button>
 
-                                <button onclick='addWatched(
-                                    ${JSON.stringify(movie.id)}
-                                )'>Watched</button>
+                                    <button onclick='addWatched(${JSON.stringify(String(movie.id))})'>
+                                        Watched
+                                    </button>
 
-                                <button onclick='addWatchLater(
-                                    ${JSON.stringify(movie.id)}
-                                )'>Watch Later</button>
-                            `
+                                    <button onclick='addWatchLater(${JSON.stringify(String(movie.id))})'>
+                                        Watch Later
+                                    </button>
+                                `
                         }
+
                     </div>
+
                 </div>
             </div>
         `;
@@ -384,17 +427,10 @@ function renderFilteredMovies(movieList, showRemove = false, listType = "") {
 }
 
 
-// Reset filters
-function resetMovieFilters() {
-    document.getElementById("genreFilter").value = "";
-    document.getElementById("yearFilter").value = "";
-    document.getElementById("ratingFilter").value = "0";
+// =====================================
+// MOVIE DETAILS
+// =====================================
 
-    applyMovieFilters();
-}
-
-
-// Open movie details
 async function openMovieDetails(id) {
     const movie = displayedMovies.find(
         item => String(item.id) === String(id)
@@ -409,16 +445,19 @@ async function openMovieDetails(id) {
 
     if (!modal) {
         document.body.insertAdjacentHTML("beforeend", `
-            <div id="movieDetailsModal" class="details-modal"
+            <div id="movieDetailsModal"
+                 class="details-modal"
                  onclick="if(event.target === this) closeMovieDetails()">
 
                 <div class="details-content">
+
                     <button class="details-close"
                             onclick="closeMovieDetails()">×</button>
 
                     <div id="movieDetailsBody">
                         <p>Loading movie details...</p>
                     </div>
+
                 </div>
             </div>
         `);
@@ -429,8 +468,11 @@ async function openMovieDetails(id) {
     modal.style.display = "flex";
     document.body.style.overflow = "hidden";
 
-    const detailsBody = document.getElementById("movieDetailsBody");
-    detailsBody.innerHTML = "<p>Loading movie details...</p>";
+    const detailsBody =
+        document.getElementById("movieDetailsBody");
+
+    detailsBody.innerHTML =
+        "<p>Loading movie details...</p>";
 
     try {
         let details = movie.details;
@@ -448,58 +490,31 @@ async function openMovieDetails(id) {
         }
 
         if (details.Response !== "True") {
-            throw new Error(details.Error || "Movie details not found");
+            throw new Error(
+                details.Error || "Movie details not found"
+            );
         }
 
-        const rating = movie.personal_rating;
-
-        const poster = details.Poster && details.Poster !== "N/A"
-            ? `<img class="details-poster"
-                    src="${escapeHtml(details.Poster)}"
-                    alt="${escapeHtml(details.Title)}">`
-            : "";
+        const poster =
+            details.Poster && details.Poster !== "N/A"
+                ? `<img class="details-poster"
+                        src="${escapeHtml(details.Poster)}"
+                        alt="${escapeHtml(details.Title)}">`
+                : "";
 
         detailsBody.innerHTML = `
             <div class="details-layout">
+
                 ${poster}
 
                 <div class="details-text">
+
                     <h2>${escapeHtml(details.Title)}</h2>
 
                     <p class="details-rating">
-                        ⭐ IMDb: ${escapeHtml(
-                            displayValue(details.imdbRating)
-                        )}
+                        ⭐ IMDb:
+                        ${escapeHtml(displayValue(details.imdbRating))}
                     </p>
-
-                    <p id="detailsMyRating">
-                        ⭐ My Rating: ${
-                            rating ? `${rating}/10` : "Not rated yet"
-                        }
-                    </p>
-
-                    <div class="personal-rating-box">
-                        <label>My Rating (1-10):</label>
-
-                        <select id="detailsRatingSelect">
-                            <option value="">Choose rating</option>
-                            ${Array.from({ length: 10 }, (_, i) => {
-                                const value = i + 1;
-                                return `
-                                    <option value="${value}"
-                                        ${rating === value ? "selected" : ""}>
-                                        ${value}/10
-                                    </option>
-                                `;
-                            }).join("")}
-                        </select>
-
-                        <button onclick='savePersonalRating(
-                            ${JSON.stringify(movie.id)}, this
-                        )'>
-                            Save Rating
-                        </button>
-                    </div>
 
                     <p><strong>Year:</strong>
                         ${escapeHtml(displayValue(details.Year))}</p>
@@ -542,6 +557,7 @@ async function openMovieDetails(id) {
                     <p class="details-plot">
                         ${escapeHtml(displayValue(details.Plot))}
                     </p>
+
                 </div>
             </div>
         `;
@@ -555,9 +571,9 @@ async function openMovieDetails(id) {
 }
 
 
-// Close details
 function closeMovieDetails() {
-    const modal = document.getElementById("movieDetailsModal");
+    const modal =
+        document.getElementById("movieDetailsModal");
 
     if (modal) {
         modal.style.display = "none";
@@ -567,8 +583,13 @@ function closeMovieDetails() {
 }
 
 
-// Search movies
+// =====================================
+// SEARCH MOVIES
+// =====================================
+
 async function searchMovie() {
+    hideRecommendationsUI();
+
     const searchText =
         document.getElementById("searchInput").value.trim();
 
@@ -585,7 +606,7 @@ async function searchMovie() {
         const movie = await response.json();
 
         if (movie.Response === "True") {
-            const searchResult = {
+            const movieResult = {
                 id: movie.imdbID,
                 title: movie.Title,
                 year: movie.Year,
@@ -593,23 +614,14 @@ async function searchMovie() {
                 rating: movie.imdbRating,
                 poster: movie.Poster,
                 details: movie,
-                personal_rating: null
+                personal_rating:
+                    ratingMap[String(movie.imdbID)] ?? null
             };
-
-            const ratingResponse = await fetch(
-                `/api/ratings/${encodeURIComponent(movie.imdbID)}`
-            );
-
-            if (ratingResponse.ok) {
-                const ratingData = await ratingResponse.json();
-                searchResult.personal_rating =
-                    ratingData.personal_rating;
-            }
 
             document.getElementById("movieSectionTitle").textContent =
                 "Search Results";
 
-            displayMovies([searchResult]);
+            displayMovies([movieResult]);
 
         } else {
             displayedMovies = [];
@@ -631,7 +643,10 @@ async function searchMovie() {
 }
 
 
-// Save movie to a list
+// =====================================
+// USER COLLECTIONS
+// =====================================
+
 async function addToList(id, listType) {
     const movie = displayedMovies.find(
         item => String(item.id) === String(id)
@@ -654,12 +669,10 @@ async function addToList(id, listType) {
         const result = await response.json();
 
         if (!response.ok) {
-            throw new Error(result.error);
+            throw new Error(result.error || "Could not save movie");
         }
 
         await loadUserLists();
-        await loadPersonalRatings();
-
         alert("Movie saved successfully!");
 
     } catch (error) {
@@ -682,30 +695,21 @@ function addWatchLater(id) {
 }
 
 
-// Load saved lists
 async function loadUserLists() {
     try {
-        const [
-            favoriteResponse,
-            watchedResponse,
-            laterResponse
-        ] = await Promise.all([
+        const responses = await Promise.all([
             fetch("/api/lists/favorites"),
             fetch("/api/lists/watched"),
             fetch("/api/lists/watchLater")
         ]);
 
-        if (
-            !favoriteResponse.ok ||
-            !watchedResponse.ok ||
-            !laterResponse.ok
-        ) {
-            throw new Error("Could not load lists");
+        if (responses.some(response => !response.ok)) {
+            throw new Error("Could not load user lists");
         }
 
-        favorites = await favoriteResponse.json();
-        watched = await watchedResponse.json();
-        watchLater = await laterResponse.json();
+        favorites = await responses[0].json();
+        watched = await responses[1].json();
+        watchLater = await responses[2].json();
 
         updateDashboard();
 
@@ -715,8 +719,9 @@ async function loadUserLists() {
 }
 
 
-// Show a saved collection
 function showCollection(listType) {
+    hideRecommendationsUI();
+
     const collections = {
         favorites,
         watched,
@@ -738,8 +743,9 @@ function showCollection(listType) {
 }
 
 
-// Return to dashboard
 function showHome() {
+    hideRecommendationsUI();
+
     document.getElementById("movieSectionTitle").textContent =
         "Popular Movies";
 
@@ -747,7 +753,6 @@ function showHome() {
 }
 
 
-// Remove movie from a collection
 async function removeFromList(id, listType) {
     try {
         const response = await fetch(
@@ -755,18 +760,16 @@ async function removeFromList(id, listType) {
             { method: "DELETE" }
         );
 
-        if (!response.ok) {
-            throw new Error("Could not remove movie");
-        }
-
         const result = await response.json();
 
-        await loadUserLists();
-        await loadPersonalRatings();
+        if (!response.ok) {
+            throw new Error(result.error || "Could not remove movie");
+        }
 
+        await loadUserLists();
         showCollection(listType);
 
-        alert("Deleted records: " + result.deleted_count);
+        alert("Movie removed successfully!");
 
     } catch (error) {
         console.error("Remove error:", error);
@@ -775,16 +778,271 @@ async function removeFromList(id, listType) {
 }
 
 
-// Update dashboard
+// =====================================
+// DASHBOARD STATISTICS
+// =====================================
+
 function updateDashboard() {
-    document.getElementById("totalMovies").textContent = movies.length;
-    document.getElementById("favorites").textContent = favorites.length;
-    document.getElementById("watched").textContent = watched.length;
-    document.getElementById("watchLater").textContent = watchLater.length;
+    const total = document.getElementById("totalMovies");
+    const favoriteCount = document.getElementById("favorites");
+    const watchedCount = document.getElementById("watched");
+    const laterCount = document.getElementById("watchLater");
+
+    if (total) total.textContent = movies.length;
+    if (favoriteCount) favoriteCount.textContent = favorites.length;
+    if (watchedCount) watchedCount.textContent = watched.length;
+    if (laterCount) laterCount.textContent = watchLater.length;
 }
 
 
-// Close details with Escape key
+// =====================================
+// SMART RECOMMENDATIONS
+// =====================================
+
+function getAllAvailableMovies() {
+    const allMovies = [
+        ...movies,
+        ...favorites,
+        ...watched,
+        ...watchLater
+    ];
+
+    const uniqueMovies = new Map();
+
+    allMovies.forEach(movie => {
+        if (movie && movie.id && movie.title) {
+            uniqueMovies.set(String(movie.id), movie);
+        }
+    });
+
+    return [...uniqueMovies.values()];
+}
+
+
+function getMovieGenres(movie) {
+    return (movie.genre || "")
+        .split(",")
+        .map(genre => genre.trim().toLowerCase())
+        .filter(Boolean);
+}
+
+
+function getPreferredGenres() {
+    const availableMovies = getAllAvailableMovies();
+    const genreScores = {};
+
+    availableMovies.forEach(movie => {
+        let weight = 0;
+
+        if (favorites.some(item =>
+            String(item.id) === String(movie.id)
+        )) {
+            weight += 3;
+        }
+
+        const personalRating = Number(getMovieRating(movie));
+
+        if (personalRating >= 7) {
+            weight += personalRating / 2;
+        }
+
+        if (weight > 0) {
+            getMovieGenres(movie).forEach(genre => {
+                genreScores[genre] =
+                    (genreScores[genre] || 0) + weight;
+            });
+        }
+    });
+
+    return genreScores;
+}
+
+
+function populateSimilarMovieSelect() {
+    const select =
+        document.getElementById("similarMovieSelect");
+
+    if (!select) return;
+
+    const availableMovies = getAllAvailableMovies();
+
+    select.innerHTML =
+        '<option value="">Choose a movie</option>';
+
+    availableMovies.forEach(movie => {
+        const option = document.createElement("option");
+
+        option.value = movie.id;
+        option.textContent =
+            `${movie.title} (${movie.year || "N/A"})`;
+
+        select.appendChild(option);
+    });
+}
+
+
+function showPersonalizedRecommendations() {
+    recommendationMode = "personalized";
+
+    const availableMovies = getAllAvailableMovies();
+    const preferredGenres = getPreferredGenres();
+
+    const hasPreferences =
+        Object.keys(preferredGenres).length > 0;
+
+    recommendationMovies = availableMovies.map(movie => {
+        let score = 0;
+
+        getMovieGenres(movie).forEach(genre => {
+            score += preferredGenres[genre] || 0;
+        });
+
+        const personalRating = Number(getMovieRating(movie));
+
+        if (personalRating >= 7) {
+            score += personalRating;
+        }
+
+        return {
+            ...movie,
+            recommendationScore: score
+        };
+    });
+
+    recommendationMovies.sort((a, b) => {
+        if (hasPreferences) {
+            return b.recommendationScore - a.recommendationScore;
+        }
+
+        return (parseFloat(b.rating) || 0) -
+            (parseFloat(a.rating) || 0);
+    });
+
+    sortRecommendations();
+
+    document.getElementById("movieSectionTitle").textContent =
+        "✨ Personalized Recommendations";
+
+    displayedMovies = recommendationMovies;
+
+    renderFilteredMovies(recommendationMovies);
+}
+
+
+function showSimilarMovies() {
+    recommendationMode = "similar";
+
+    const select =
+        document.getElementById("similarMovieSelect");
+
+    const selectedId = select?.value;
+
+    if (!selectedId) {
+        alert("Please select a movie first.");
+        return;
+    }
+
+    const availableMovies = getAllAvailableMovies();
+
+    const selectedMovie = availableMovies.find(
+        movie => String(movie.id) === String(selectedId)
+    );
+
+    if (!selectedMovie) {
+        alert("Selected movie could not be found.");
+        return;
+    }
+
+    const selectedGenres = getMovieGenres(selectedMovie);
+
+    recommendationMovies = availableMovies
+        .filter(movie => String(movie.id) !== String(selectedId))
+        .map(movie => {
+            const genres = getMovieGenres(movie);
+
+            const commonGenres = genres.filter(
+                genre => selectedGenres.includes(genre)
+            );
+
+            return {
+                ...movie,
+                recommendationScore: commonGenres.length
+            };
+        })
+        .filter(movie => movie.recommendationScore > 0);
+
+    sortRecommendations();
+
+    document.getElementById("movieSectionTitle").textContent =
+        `Movies Similar to ${selectedMovie.title}`;
+
+    displayedMovies = recommendationMovies;
+
+    renderFilteredMovies(recommendationMovies);
+}
+
+
+function sortRecommendations() {
+    const sortType =
+        document.getElementById("recommendationSort")?.value ||
+        "rating";
+
+    if (sortType === "year") {
+        recommendationMovies.sort((a, b) => {
+            return (parseInt(b.year) || 0) -
+                (parseInt(a.year) || 0);
+        });
+
+    } else {
+        recommendationMovies.sort((a, b) => {
+            return (parseFloat(b.rating) || 0) -
+                (parseFloat(a.rating) || 0);
+        });
+    }
+}
+
+
+function refreshRecommendations(updateDisplay = true) {
+    sortRecommendations();
+
+    if (updateDisplay) {
+        displayedMovies = recommendationMovies;
+        renderFilteredMovies(recommendationMovies);
+    }
+}
+
+
+function showRecommendations() {
+    const controls =
+        document.getElementById("recommendationControls");
+
+    const filters =
+        document.querySelector(".filter-section");
+
+    if (controls) controls.style.display = "block";
+    if (filters) filters.style.display = "none";
+
+    populateSimilarMovieSelect();
+    showPersonalizedRecommendations();
+}
+
+
+function hideRecommendationsUI() {
+    const controls =
+        document.getElementById("recommendationControls");
+
+    const filters =
+        document.querySelector(".filter-section");
+
+    if (controls) controls.style.display = "none";
+    if (filters) filters.style.display = "flex";
+}
+
+
+// =====================================
+// KEYBOARD AND STARTUP
+// =====================================
+
 document.addEventListener("keydown", event => {
     if (event.key === "Escape") {
         closeMovieDetails();

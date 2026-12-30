@@ -26,6 +26,7 @@
             <a href="#" onclick="showCollection('favorites'); return false;">❤️ Favorites</a>
             <a href="#" onclick="showCollection('watched'); return false;">👁 Watched</a>
             <a href="#" onclick="showCollection('watchLater'); return false;">📌 Watch Later</a>
+            <a href="#" onclick="showRecommendations(); return false;">✨ Smart Recommendations</a>
         </nav>
     </aside>
 
@@ -76,7 +77,39 @@
         <section class="movies">
 
             <h2 id="movieSectionTitle">Popular Movies</h2>
+<div class="recommendation-controls" id="recommendationControls" style="display: none;">
 
+    <div class="recommendation-intro">
+        <h3>✨ Discover Movies For You</h3>
+        <p>Get recommendations based on your favorite genres and personal ratings.</p>
+    </div>
+
+    <div class="recommendation-options">
+
+        <div class="filter-group">
+            <label for="similarMovieSelect">Find Movies Similar To</label>
+            <select id="similarMovieSelect">
+                <option value="">Choose a movie</option>
+            </select>
+        </div>
+
+        <button onclick="showSimilarMovies()">Find Similar Movies</button>
+
+        <div class="filter-group">
+            <label for="recommendationSort">Sort Recommendations</label>
+            <select id="recommendationSort" onchange="refreshRecommendations()">
+                <option value="rating">Highest IMDb Rating</option>
+                <option value="year">Newest First</option>
+            </select>
+        </div>
+
+    </div>
+
+    <button class="personalized-button" onclick="showPersonalizedRecommendations()">
+        Show Personalized Recommendations
+    </button>
+
+</div>
             <div class="filter-section">
 
                 <!-- Genre Filter -->
